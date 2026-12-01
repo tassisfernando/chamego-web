@@ -14,6 +14,10 @@ export type UnidadeMedida = 'UN' | 'ML' | 'L' | 'G' | 'KG' | 'MT' | 'CM'
 export type ModoCalculoMaterial = 'UNITARIO' | 'FRACIONADO'
 export type StatusPedido = 'RASCUNHO' | 'ORCAMENTO' | 'CONFIRMADO' | 'CANCELADO'
 export type NaturezaPedido = 'VENDA' | 'DOACAO' | 'PARCERIA' | 'CONTRIBUICAO'
+export type FormaPagamento = 'PIX' | 'DINHEIRO' | 'CARTAO_CREDITO'
+export type CondicaoPagamento = 'A_VISTA' | 'ENTRADA_E_RESTANTE' | 'PARCELADO_CREDITO'
+export type StatusPagamento = 'PENDENTE' | 'PARCIAL' | 'PAGO'
+export type StatusEntrega = 'PENDENTE' | 'ENTREGUE'
 export type TipoDespesa = 'INSUMO' | 'FERRAMENTA' | 'OPERACIONAL' | 'MARKETING'
 
 export interface Pagina<T> {
@@ -156,6 +160,14 @@ export interface Pedido {
   subtotalItens?: number
   valorTotal: number
   lucroBruto: number
+  formaPagamento?: FormaPagamento
+  condicaoPagamento?: CondicaoPagamento
+  valorEntrada?: number
+  valorRestante?: number
+  dataPagamentoRestante?: string | null
+  numeroParcelas?: number
+  statusPagamento?: StatusPagamento
+  statusEntrega?: StatusEntrega
   itens: ItemPedido[]
 }
 
@@ -174,6 +186,11 @@ export interface RegistrarPedidoPayload {
   descontoPercentual?: number
   confirmarVenda?: boolean
   dataEntrega?: string
+  formaPagamento?: FormaPagamento
+  condicaoPagamento?: CondicaoPagamento
+  valorEntrada?: number
+  dataPagamentoRestante?: string
+  numeroParcelas?: number
   itens: ItemPedidoPayload[]
 }
 
@@ -257,6 +274,7 @@ export interface EntregaAgendada {
   clienteTelefone?: string | null
   dataEntrega: string
   status: StatusPedido
+  statusEntrega: StatusEntrega
   resumoItens: string
   valorTotal: number
   hoje: boolean
@@ -296,6 +314,11 @@ export interface AtualizarPedidoPayload {
   observacao?: string
   descontoPercentual?: number
   dataEntrega?: string
+  formaPagamento?: FormaPagamento
+  condicaoPagamento?: CondicaoPagamento
+  valorEntrada?: number
+  dataPagamentoRestante?: string
+  numeroParcelas?: number
   itens: ItemPedidoPayload[]
 }
 

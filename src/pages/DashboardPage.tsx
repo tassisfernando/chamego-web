@@ -181,10 +181,14 @@ function ListaEntregas({
   titulo,
   itens,
   vazio,
+  onMarcarEntregue,
+  marcandoId,
 }: {
   titulo: string
   itens: EntregaAgendada[]
   vazio: string
+  onMarcarEntregue?: (id: string) => void
+  marcandoId?: string | null
 }) {
   return (
     <div>
@@ -212,6 +216,17 @@ function ListaEntregas({
                 <div className="flex items-center gap-2">
                   <Badge tone={hoje ? 'ok' : 'leaf'}>{hoje ? 'Hoje' : `Em ${item.diasAteEntrega} dia${item.diasAteEntrega === 1 ? '' : 's'}`}</Badge>
                   <Badge tone={tomEntrega(item.status)}>{statusPedidoLabel[item.status]}</Badge>
+                  {onMarcarEntregue && item.statusEntrega !== 'ENTREGUE' ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="px-2 py-1.5 text-ok hover:bg-ok/10 hover:text-ok"
+                      disabled={marcandoId === item.id}
+                      onClick={() => onMarcarEntregue(item.id)}
+                    >
+                      Marcar como entregue
+                    </Button>
+                  ) : null}
                   {temWhatsApp ? (
                     <Button
                       type="button"
@@ -322,6 +337,19 @@ export function DashboardPage() {
     onError: (error) =>
       toast.error(parseApiError(error, 'Não foi possível disparar o lembrete de aniversários.')),
   })
+  const [marcandoEntregaId, setMarcandoEntregaId] = useState<string | null>(null)
+  const marcarEntregue = useMutation({
+    mutationFn: (id: string) => pedidosApi.atualizarStatusEntrega(id, 'ENTREGUE'),
+    onMutate: (id) => setMarcandoEntregaId(id),
+    onSettled: () => setMarcandoEntregaId(null),
+    onSuccess: () => {
+      toast.success('Pedido marcado como entregue.')
+      queryClient.invalidateQueries({ queryKey: ['entregas-painel'] })
+      queryClient.invalidateQueries({ queryKey: ['pedidos'] })
+    },
+    onError: (error) =>
+      toast.error(parseApiError(error, 'Não foi possível marcar o pedido como entregue.')),
+  })
   const dispararDigest = useMutation({
     mutationFn: notificacoesApi.dispararDigestProprietaria,
     onSuccess: (resposta) => {
@@ -329,9 +357,21 @@ export function DashboardPage() {
         toast.message('Nenhum aniversário nem entrega hoje — nenhuma mensagem foi enviada.')
         return
       }
-      const destino = resposta.entreguePelaApi ? 'WhatsApp da Maressa' : 'log da API (WhatsApp ainda não configurado)'
+      if (resposta.entreguePorEmail) {
+        toast.success(
+          `Resumo enviado por e-mail (${resposta.emailDestino}) — ${resposta.aniversariantes} aniversário(s), ${resposta.entregas} entrega(s).`,
+        )
+        return
+      }
+      if (resposta.canal === 'EMAIL') {
+        toast.message(
+          `Resumo gerado para ${resposta.emailDestino}, mas o SMTP ainda não enviou (veja o log da API se faltar senha de app).`,
+        )
+        return
+      }
+      const destino = resposta.entreguePelaApi ? 'WhatsApp' : 'log da API'
       toast.success(
-        `Resumo de hoje enviado (${resposta.aniversariantes} aniversário(s), ${resposta.entregas} entrega(s)) via ${destino}.`,
+        `Resumo de hoje (${resposta.aniversariantes} aniversário(s), ${resposta.entregas} entrega(s)) via ${destino}.`,
       )
     },
     onError: (error) => toast.error(parseApiError(error, 'Não foi possível enviar o resumo diário.')),
@@ -440,11 +480,15 @@ export function DashboardPage() {
                 titulo="Hoje"
                 itens={entregas.data?.hoje ?? []}
                 vazio="Nenhuma entrega marcada para hoje."
+                marcandoId={marcandoEntregaId}
+                onMarcarEntregue={(id) => marcarEntregue.mutate(id)}
               />
               <ListaEntregas
                 titulo="Próximos dias"
                 itens={entregas.data?.proximas ?? []}
                 vazio="Nenhuma entrega nos próximos 7 dias."
+                marcandoId={marcandoEntregaId}
+                onMarcarEntregue={(id) => marcarEntregue.mutate(id)}
               />
             </div>
           )}

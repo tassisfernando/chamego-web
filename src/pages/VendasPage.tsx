@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, Pencil, Plus, Trash2 } from 'lucide-react'
+import { CheckCircle2, PackageCheck, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { clientesApi, pedidosApi, produtosApi } from '@/api/services'
@@ -25,11 +25,26 @@ import {
 } from '@/components/ui'
 import { usePaginacao } from '@/hooks/usePaginacao'
 import { usePeriodo } from '@/hooks/usePeriodo'
-import { naturezaPedidoLabel, statusPedidoLabel } from '@/lib/labels'
+import { podeMarcarEntregue, seloEntrega } from '@/lib/entregaBadge'
+import {
+  condicaoPagamentoLabel,
+  formaPagamentoLabel,
+  naturezaPedidoLabel,
+  statusPagamentoLabel,
+  statusPedidoLabel,
+} from '@/lib/labels'
 import { totaisPedido } from '@/lib/pedidoTotais'
 import { minDataOperacao } from '@/lib/periodo'
-import { formatCurrency, formatDate, parseApiError, todayIso, todayIsoSaoPaulo } from '@/lib/utils'
-import type { AtualizarPedidoPayload, Cliente, NaturezaPedido, Pedido, StatusPedido } from '@/types/api'
+import { formatCurrency, formatDate, parseApiError, todayIso } from '@/lib/utils'
+import type {
+  AtualizarPedidoPayload,
+  Cliente,
+  CondicaoPagamento,
+  FormaPagamento,
+  NaturezaPedido,
+  Pedido,
+  StatusPedido,
+} from '@/types/api'
 
 type ItemForm = {
   produtoId: string
@@ -54,18 +69,6 @@ function statusBadgeTone(status: StatusPedido): 'ok' | 'warn' | 'neutral' | 'dan
   return 'neutral'
 }
 
-function destaqueEntrega(dataEntrega: string | null | undefined, status: StatusPedido) {
-  if (!dataEntrega || status === 'CANCELADO') return null
-  const hoje = todayIsoSaoPaulo()
-  if (dataEntrega === hoje) {
-    return { selo: 'Hoje', tone: 'ok' as const, atrasada: false }
-  }
-  if (dataEntrega < hoje) {
-    return { selo: 'Atrasada', tone: 'danger' as const, atrasada: true }
-  }
-  return { selo: null, tone: 'neutral' as const, atrasada: false }
-}
-
 export function VendasPage() {
   const queryClient = useQueryClient()
   const { modo, ano, mes, periodo, setModo, setAno, setMes } = usePeriodo()
@@ -82,6 +85,11 @@ export function VendasPage() {
   const [status, setStatus] = useState<StatusPedido>('CONFIRMADO')
   const [observacao, setObservacao] = useState('')
   const [descontoPercentualPedido, setDescontoPercentualPedido] = useState('')
+  const [formaPagamento, setFormaPagamento] = useState<FormaPagamento>('PIX')
+  const [condicaoPagamento, setCondicaoPagamento] = useState<CondicaoPagamento>('A_VISTA')
+  const [valorEntrada, setValorEntrada] = useState('')
+  const [dataPagamentoRestante, setDataPagamentoRestante] = useState('')
+  const [numeroParcelas, setNumeroParcelas] = useState('1')
   const [itens, setItens] = useState<ItemForm[]>([emptyItem()])
 
   const clientes = useQuery({
@@ -123,6 +131,12 @@ export function VendasPage() {
   return totaisPedido(itensNumericos, Number(descontoPercentualPedido) || 0)
   }, [itens, descontoPercentualPedido])
 
+  const restantePagamento = useMemo(() => {
+    if (condicaoPagamento === 'A_VISTA') return 0
+    const entrada = Number(valorEntrada) || 0
+    return Math.max(0, totais.total - entrada)
+  }, [condicaoPagamento, valorEntrada, totais.total])
+
   const lista = pedidos.data?.conteudo ?? []
 
   function invalidarPedidos() {
@@ -159,6 +173,11 @@ export function VendasPage() {
     setStatus('CONFIRMADO')
     setObservacao('')
     setDescontoPercentualPedido('')
+    setFormaPagamento('PIX')
+    setCondicaoPagamento('A_VISTA')
+    setValorEntrada('')
+    setDataPagamentoRestante('')
+    setNumeroParcelas('1')
     setItens([emptyItem()])
   }
 
@@ -187,6 +206,15 @@ export function VendasPage() {
           item.descontoPercentual != null ? String(item.descontoPercentual) : '',
       })),
     )
+    setFormaPagamento(pedido.formaPagamento ?? 'PIX')
+    setCondicaoPagamento(pedido.condicaoPagamento ?? 'A_VISTA')
+    setValorEntrada(
+      pedido.valorEntrada != null && pedido.condicaoPagamento !== 'A_VISTA'
+        ? String(pedido.valorEntrada)
+        : '',
+    )
+    setDataPagamentoRestante(pedido.dataPagamentoRestante ?? '')
+    setNumeroParcelas(String(pedido.numeroParcelas ?? 1))
     setOpen(true)
   }
 
@@ -230,6 +258,16 @@ export function VendasPage() {
     onError: (error) => toast.error(parseApiError(error, 'Não foi possível excluir o pedido.')),
   })
 
+  const marcarEntregue = useMutation({
+    mutationFn: (id: string) => pedidosApi.atualizarStatusEntrega(id, 'ENTREGUE'),
+    onSuccess: () => {
+      toast.success('Pedido marcado como entregue.')
+      invalidarPedidos()
+    },
+    onError: (error) =>
+      toast.error(parseApiError(error, 'Não foi possível atualizar o status de entrega.')),
+  })
+
   function atualizarItem(index: number, patch: Partial<ItemForm>) {
     setItens((atual) => atual.map((item, i) => (i === index ? { ...item, ...patch } : item)))
   }
@@ -256,6 +294,8 @@ export function VendasPage() {
       return null
     }
     const descontoPedido = Number(descontoPercentualPedido)
+  const entradaNum = Number(valorEntrada) || 0
+  const parcelasNum = Math.max(1, Number(numeroParcelas) || 1)
     return {
       clienteId,
       dataPedido,
@@ -263,6 +303,15 @@ export function VendasPage() {
       natureza,
       observacao: observacao.trim() || undefined,
       descontoPercentual: descontoPedido > 0 ? descontoPedido : undefined,
+      formaPagamento,
+      condicaoPagamento,
+      valorEntrada: condicaoPagamento === 'A_VISTA' ? undefined : entradaNum,
+      dataPagamentoRestante:
+        condicaoPagamento === 'ENTRADA_E_RESTANTE' && dataPagamentoRestante
+          ? dataPagamentoRestante
+          : undefined,
+      numeroParcelas:
+        condicaoPagamento === 'PARCELADO_CREDITO' ? parcelasNum : condicaoPagamento === 'A_VISTA' ? 1 : undefined,
       itens: itensValidos,
     }
   }
@@ -364,6 +413,7 @@ export function VendasPage() {
                 <Th>Tipo</Th>
                 <Th>Status</Th>
                 <Th>Itens</Th>
+                <Th>Pagamento</Th>
                 <Th>Total</Th>
                 <Th>Lucro</Th>
                 <Th>Ações</Th>
@@ -371,7 +421,7 @@ export function VendasPage() {
             </thead>
             <tbody className="divide-y divide-line bg-white/70">
               {lista.map((pedido) => {
-                const entrega = destaqueEntrega(pedido.dataEntrega, pedido.status)
+                const entrega = seloEntrega(pedido)
                 return (
                 <tr key={pedido.id}>
                   <Td>{formatDate(pedido.dataPedido)}</Td>
@@ -381,7 +431,7 @@ export function VendasPage() {
                         <span className={entrega.atrasada ? 'font-medium text-danger' : undefined}>
                           {formatDate(pedido.dataEntrega)}
                         </span>
-                        {entrega.selo ? <Badge tone={entrega.tone}>{entrega.selo}</Badge> : null}
+                        <Badge tone={entrega.tone}>{entrega.selo}</Badge>
                       </div>
                     ) : (
                       <span className="text-ink-soft">—</span>
@@ -402,10 +452,53 @@ export function VendasPage() {
                       })
                       .join(', ')}
                   </Td>
+                  <Td>
+                    <div className="flex flex-col gap-1">
+                      <Badge tone="neutral">
+                        {pedido.formaPagamento
+                          ? formaPagamentoLabel[pedido.formaPagamento]
+                          : 'PIX'}
+                      </Badge>
+                      {pedido.statusPagamento ? (
+                        <Badge
+                          tone={
+                            pedido.statusPagamento === 'PAGO'
+                              ? 'ok'
+                              : pedido.statusPagamento === 'PARCIAL'
+                                ? 'warn'
+                                : 'neutral'
+                          }
+                        >
+                          {statusPagamentoLabel[pedido.statusPagamento]}
+                        </Badge>
+                      ) : null}
+                      {pedido.statusPagamento === 'PARCIAL' &&
+                      (pedido.valorRestante ?? 0) > 0 ? (
+                        <span className="text-xs text-ink-soft">
+                          Restante {formatCurrency(pedido.valorRestante ?? 0)}
+                          {pedido.dataPagamentoRestante
+                            ? ` · até ${formatDate(pedido.dataPagamentoRestante)}`
+                            : ''}
+                        </span>
+                      ) : null}
+                    </div>
+                  </Td>
                   <Td>{formatCurrency(pedido.valorTotal)}</Td>
                   <Td>{formatCurrency(pedido.lucroBruto)}</Td>
                   <Td>
                     <div className="flex flex-wrap gap-1">
+                      {podeMarcarEntregue(pedido) ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="text-ok hover:bg-ok/10 hover:text-ok"
+                          disabled={marcarEntregue.isPending}
+                          onClick={() => marcarEntregue.mutate(pedido.id)}
+                        >
+                          <PackageCheck className="size-4" />
+                          Marcar como entregue
+                        </Button>
+                      ) : null}
                       <Button type="button" variant="ghost" onClick={() => abrirEdicao(pedido)}>
                         <Pencil className="size-4" />
                         Editar
@@ -518,6 +611,94 @@ export function VendasPage() {
               placeholder="0"
             />
           </Field>
+
+          <div className="grid gap-3 rounded-xl border border-line bg-white/70 p-4 md:grid-cols-2 lg:grid-cols-3">
+            <Field label="Forma de pagamento">
+              <Select
+                value={formaPagamento}
+                onChange={(e) => {
+                  const forma = e.target.value as FormaPagamento
+                  setFormaPagamento(forma)
+                  if (forma !== 'CARTAO_CREDITO' && condicaoPagamento === 'PARCELADO_CREDITO') {
+                    setCondicaoPagamento('A_VISTA')
+                    setNumeroParcelas('1')
+                  }
+                }}
+              >
+                {Object.entries(formaPagamentoLabel).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Condição">
+              <Select
+                value={condicaoPagamento}
+                onChange={(e) => {
+                  const condicao = e.target.value as CondicaoPagamento
+                  setCondicaoPagamento(condicao)
+                  if (condicao === 'PARCELADO_CREDITO') {
+                    setFormaPagamento('CARTAO_CREDITO')
+                    setNumeroParcelas((n) => (Number(n) < 2 ? '2' : n))
+                  }
+                  if (condicao === 'A_VISTA') {
+                    setValorEntrada('')
+                    setDataPagamentoRestante('')
+                    setNumeroParcelas('1')
+                  }
+                }}
+              >
+                {Object.entries(condicaoPagamentoLabel)
+                  .filter(([value]) => {
+                    if (value === 'PARCELADO_CREDITO') return true
+                    return true
+                  })
+                  .map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+            {condicaoPagamento === 'ENTRADA_E_RESTANTE' ? (
+              <>
+                <Field label="Valor da entrada (R$)">
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    max={totais.total}
+                    value={valorEntrada}
+                    onChange={(e) => setValorEntrada(e.target.value)}
+                  />
+                </Field>
+                <Field label="Data combinada para o restante">
+                  <Input
+                    type="date"
+                    value={dataPagamentoRestante}
+                    onChange={(e) => setDataPagamentoRestante(e.target.value)}
+                  />
+                </Field>
+              </>
+            ) : null}
+            {condicaoPagamento === 'PARCELADO_CREDITO' ? (
+              <Field label="Parcelas">
+                <Input
+                  type="number"
+                  min={2}
+                  max={24}
+                  value={numeroParcelas}
+                  onChange={(e) => setNumeroParcelas(e.target.value)}
+                />
+              </Field>
+            ) : null}
+            {condicaoPagamento !== 'A_VISTA' ? (
+              <p className="text-sm font-medium text-ink md:col-span-2 lg:col-span-3">
+                Restante a pagar: {formatCurrency(restantePagamento)}
+              </p>
+            ) : null}
+          </div>
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">

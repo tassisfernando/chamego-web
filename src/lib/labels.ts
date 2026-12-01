@@ -1,8 +1,12 @@
 import type {
   CategoriaInsumo,
   CategoriaProduto,
+  CondicaoPagamento,
+  FormaPagamento,
   NaturezaPedido,
   StatusCupom,
+  StatusEntrega,
+  StatusPagamento,
   StatusPedido,
   TipoDespesa,
   UnidadeMedida,
@@ -48,6 +52,29 @@ export const statusPedidoLabel: Record<StatusPedido, string> = {
   ORCAMENTO: 'Orçamento',
   CONFIRMADO: 'Venda confirmada',
   CANCELADO: 'Cancelado',
+}
+
+export const formaPagamentoLabel: Record<FormaPagamento, string> = {
+  PIX: 'PIX',
+  DINHEIRO: 'Dinheiro',
+  CARTAO_CREDITO: 'Cartão de Crédito',
+}
+
+export const condicaoPagamentoLabel: Record<CondicaoPagamento, string> = {
+  A_VISTA: 'À vista',
+  ENTRADA_E_RESTANTE: 'Entrada + restante',
+  PARCELADO_CREDITO: 'Parcelado no crédito',
+}
+
+export const statusPagamentoLabel: Record<StatusPagamento, string> = {
+  PENDENTE: 'Pendente',
+  PARCIAL: 'Entrada paga',
+  PAGO: 'Pago',
+}
+
+export const statusEntregaLabel: Record<StatusEntrega, string> = {
+  PENDENTE: 'Pendente',
+  ENTREGUE: 'Entregue',
 }
 
 export const tipoDespesaLabel: Record<TipoDespesa, string> = {

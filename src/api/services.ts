@@ -141,6 +141,8 @@ export const pedidosApi = {
   excluir: async (id: string) => {
     await api.delete(`/api/pedidos/${id}`)
   },
+  atualizarStatusEntrega: async (id: string, statusEntrega: 'PENDENTE' | 'ENTREGUE') =>
+    (await api.patch<Pedido>(`/api/pedidos/${id}/status-entrega`, { statusEntrega })).data,
 }
 
 export const despesasApi = {
@@ -194,7 +196,11 @@ export type DisparoResumoDiarioResposta = {
   aniversariantes: number
   entregas: number
   notificacaoEnviada: boolean
+  entreguePorEmail: boolean
+  entreguePorWhatsapp: boolean
   entreguePelaApi: boolean
+  canal: string
+  emailDestino: string
 }
 
 export const notificacoesApi = {
