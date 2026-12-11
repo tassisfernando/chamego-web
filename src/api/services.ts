@@ -10,6 +10,7 @@ import type {
   CadastrarInsumoPayload,
   CadastrarProdutoPayload,
   Cliente,
+  ClienteRanking,
   Despesa,
   Ferramenta,
   Insumo,
@@ -68,6 +69,15 @@ export const clientesApi = {
   aniversariantes: async () => (await api.get<Cliente[]>('/api/clientes/aniversariantes')).data,
   painelAniversariantes: async () =>
     (await api.get<PainelAniversariantes>('/api/clientes/aniversariantes/painel')).data,
+  ranking: async (dataInicio?: string, dataFim?: string) =>
+    (
+      await api.get<ClienteRanking[]>('/api/clientes/ranking', {
+        params: {
+          ...(dataInicio ? { dataInicio } : {}),
+          ...(dataFim ? { dataFim } : {}),
+        },
+      })
+    ).data,
   cadastrar: async (payload: CadastrarClientePayload) =>
     (await api.post<Cliente>('/api/clientes', payload)).data,
   atualizar: async (id: string, payload: CadastrarClientePayload) =>
@@ -143,6 +153,17 @@ export const pedidosApi = {
   },
   atualizarStatusEntrega: async (id: string, statusEntrega: 'PENDENTE' | 'ENTREGUE') =>
     (await api.patch<Pedido>(`/api/pedidos/${id}/status-entrega`, { statusEntrega })).data,
+  atualizarPagamento: async (
+    id: string,
+    statusPagamento: 'PENDENTE' | 'PAGO',
+    dataPagamento?: string,
+  ) =>
+    (
+      await api.patch<Pedido>(`/api/pedidos/${id}/pagamento`, {
+        statusPagamento,
+        dataPagamento,
+      })
+    ).data,
 }
 
 export const despesasApi = {

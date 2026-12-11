@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Cake, ChevronRight, MessageCircle, Package, Send } from 'lucide-react'
+import { AlertTriangle, Cake, ChevronRight, MessageCircle, Package, Send, Trophy } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { clientesApi, financeiroApi, insumosApi, notificacoesApi, pedidosApi, produtosApi } from '@/api/services'
+import { DATA_INICIO_OPERACAO } from '@/lib/periodo'
 import { PeriodoFiltro } from '@/components/PeriodoFiltro'
 import {
   Badge,
@@ -318,6 +319,14 @@ export function DashboardPage() {
     queryKey: ['entregas-painel'],
     queryFn: () => pedidosApi.painelEntregas(7),
   })
+  const rankingMes = useQuery({
+    queryKey: ['clientes-ranking-resumo', periodo],
+    queryFn: () =>
+      clientesApi.ranking(
+        periodo.inicio ?? DATA_INICIO_OPERACAO,
+        periodo.fim ?? undefined,
+      ),
+  })
   const notificacaoConfig = useQuery({
     queryKey: ['notificacao-aniversario-config'],
     queryFn: notificacoesApi.configuracao,
@@ -442,6 +451,42 @@ export function DashboardPage() {
           />
         </div>
       ) : null}
+
+      <Card className="mb-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Trophy className="size-4 text-ember" />
+            <h2 className="font-display text-xl font-semibold">Clientes que mais compram</h2>
+          </div>
+          <Link to="/clientes" className="inline-flex items-center gap-1 text-sm text-leaf hover:underline">
+            Ver ranking completo
+            <ChevronRight className="size-4" />
+          </Link>
+        </div>
+        {rankingMes.isLoading ? <LoadingBlock /> : null}
+        {!rankingMes.isLoading && (rankingMes.data?.length ?? 0) === 0 ? (
+          <p className="text-sm text-ink-soft">Nenhuma venda confirmada no período selecionado.</p>
+        ) : null}
+        {(rankingMes.data?.length ?? 0) > 0 ? (
+          <ul className="space-y-2">
+            {rankingMes.data?.slice(0, 5).map((item) => (
+              <li
+                key={item.clienteId}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white/70 px-3 py-2"
+              >
+                <div className="flex items-center gap-2">
+                  <Badge tone={item.posicao <= 3 ? 'ok' : 'neutral'}>#{item.posicao}</Badge>
+                  <span className="font-medium">{item.nome}</span>
+                </div>
+                <span className="text-sm text-ink-soft">
+                  {item.totalPedidos} pedido{item.totalPedidos === 1 ? '' : 's'} ·{' '}
+                  {formatCurrency(item.valorTotalGasto)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </Card>
 
       <div className="mb-4 grid gap-4 lg:grid-cols-2">
         <Card>

@@ -4,6 +4,12 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { produtosApi } from '@/api/services'
 import {
+  KitItensFields,
+  kitItensParaLinhas,
+  linhasKitParaPayload,
+  type LinhaKitForm,
+} from '@/components/KitItensFields'
+import {
   linhasReceitaParaPayload,
   receitaParaLinhas,
   ReceitaProdutoFields,
@@ -50,6 +56,7 @@ export function ProdutosPage() {
   const [confirmacaoExcluir, setConfirmacaoExcluir] = useState<Produto | null>(null)
   const [form, setForm] = useState(emptyForm)
   const [receitaLinhas, setReceitaLinhas] = useState<LinhaReceitaForm[]>([])
+  const [kitLinhas, setKitLinhas] = useState<LinhaKitForm[]>([])
 
   useEffect(() => {
     setPagina(0)
@@ -66,12 +73,14 @@ export function ProdutosPage() {
     setEditando(null)
     setForm(emptyForm)
     setReceitaLinhas([])
+    setKitLinhas([])
   }
 
   function abrirNovo() {
     setEditando(null)
     setForm(emptyForm)
     setReceitaLinhas([])
+    setKitLinhas([])
     setOpen(true)
   }
 
@@ -86,6 +95,7 @@ export function ProdutosPage() {
       estoqueAtual: String(produto.estoqueAtual),
     })
     setReceitaLinhas(receitaParaLinhas(produto.receita ?? []))
+    setKitLinhas(kitItensParaLinhas(produto.kitItens))
     setOpen(true)
   }
 
@@ -110,6 +120,7 @@ export function ProdutosPage() {
         custoPadrao: form.custoPadrao ? Number(form.custoPadrao) : undefined,
         estoqueAtual: form.estoqueAtual ? Number(form.estoqueAtual) : undefined,
         receita: linhasReceitaParaPayload(receitaLinhas),
+        kitItens: form.categoria === 'KIT' ? linhasKitParaPayload(kitLinhas) : [],
       }),
     onSuccess: () => {
       toast.success('Produto atualizado com sucesso.')
@@ -144,6 +155,7 @@ export function ProdutosPage() {
       precoVenda: form.precoVenda ? Number(form.precoVenda) : undefined,
       custoPadrao: form.custoPadrao ? Number(form.custoPadrao) : undefined,
       receita: linhasReceitaParaPayload(receitaLinhas),
+      kitItens: form.categoria === 'KIT' ? linhasKitParaPayload(kitLinhas) : [],
     })
   }
 
@@ -209,7 +221,11 @@ export function ProdutosPage() {
                   <Td>{produto.pesoGramas ? `${produto.pesoGramas} g` : '—'}</Td>
                   <Td>{formatCurrency(produto.precoVenda)}</Td>
                   <Td>{formatCurrency(produto.custoPadrao)}</Td>
-                  <Td>{produto.estoqueAtual} un</Td>
+                  <Td>
+                    {produto.categoria === 'KIT' && (produto.kitItens?.length ?? 0) > 0
+                      ? `${produto.quantidadeDisponivel ?? 0} kits`
+                      : `${produto.estoqueAtual} un`}
+                  </Td>
                   <Td>
                     <div className="flex flex-wrap gap-1">
                       <Button type="button" variant="ghost" onClick={() => abrirEdicao(produto)}>
@@ -300,7 +316,22 @@ export function ProdutosPage() {
               </Field>
             ) : null}
           </div>
-          <ReceitaProdutoFields linhas={receitaLinhas} onChange={setReceitaLinhas} />
+          {form.categoria === 'KIT' ? (
+            <>
+              <KitItensFields linhas={kitLinhas} onChange={setKitLinhas} />
+              {editando && (editando.kitItens?.length ?? 0) > 0 ? (
+                <p className="rounded-xl bg-paper-deep/60 px-4 py-3 text-sm text-ink">
+                  Kits disponíveis em estoque:{' '}
+                  <strong>{editando.quantidadeDisponivel ?? 0}</strong>
+                  {editando.gargaloProdutoId || editando.gargaloInsumoId
+                    ? ' (limitado pelo item em menor estoque)'
+                    : ''}
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <ReceitaProdutoFields linhas={receitaLinhas} onChange={setReceitaLinhas} />
+          )}
           <div className="mt-2 flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={fecharModal}>
               Cancelar

@@ -79,6 +79,14 @@ export interface ItemReceita {
   unidadeMedida: UnidadeMedida
 }
 
+export interface ItemKit {
+  id?: string
+  itemProdutoId?: string | null
+  itemInsumoId?: string | null
+  quantidade: number
+  obrigatorio: boolean
+}
+
 export interface Produto {
   id: string
   nome: string
@@ -88,8 +96,12 @@ export interface Produto {
   precoVenda: number
   custoPadrao: number
   estoqueAtual: number
+  quantidadeDisponivel?: number
+  gargaloProdutoId?: string | null
+  gargaloInsumoId?: string | null
   ativo: boolean
   receita: ItemReceita[]
+  kitItens?: ItemKit[]
 }
 
 export interface CadastrarProdutoPayload {
@@ -99,6 +111,7 @@ export interface CadastrarProdutoPayload {
   precoVenda?: number
   custoPadrao?: number
   receita?: ItemReceita[]
+  kitItens?: ItemKit[]
 }
 
 export interface Insumo {
@@ -139,6 +152,11 @@ export interface CadastrarFerramentaPayload {
   observacao?: string
 }
 
+export interface SelecaoKitOpcional {
+  itemProdutoId?: string | null
+  itemInsumoId?: string | null
+}
+
 export interface ItemPedido {
   produtoId: string
   quantidade: number
@@ -146,6 +164,7 @@ export interface ItemPedido {
   custoUnitario?: number
   descontoPercentual?: number
   totalLiquido?: number
+  opcionaisKit?: SelecaoKitOpcional[]
 }
 
 export interface Pedido {
@@ -167,6 +186,8 @@ export interface Pedido {
   dataPagamentoRestante?: string | null
   numeroParcelas?: number
   statusPagamento?: StatusPagamento
+  dataPagamento?: string | null
+  pago?: boolean
   statusEntrega?: StatusEntrega
   itens: ItemPedido[]
 }
@@ -176,6 +197,7 @@ export interface ItemPedidoPayload {
   quantidade: number
   precoUnitario: number
   descontoPercentual?: number
+  opcionaisKit?: SelecaoKitOpcional[]
 }
 
 export interface RegistrarPedidoPayload {
@@ -191,7 +213,20 @@ export interface RegistrarPedidoPayload {
   valorEntrada?: number
   dataPagamentoRestante?: string
   numeroParcelas?: number
+  vendaPaga?: boolean
+  dataPagamento?: string
   itens: ItemPedidoPayload[]
+}
+
+export interface ClienteRanking {
+  posicao: number
+  clienteId: string
+  nome: string
+  telefone?: string | null
+  totalPedidos: number
+  valorTotalGasto: number
+  ticketMedio: number
+  dataUltimoPedido: string
 }
 
 export type PedidoCriado = Pedido
@@ -295,6 +330,7 @@ export interface AtualizarProdutoPayload {
   custoPadrao?: number
   estoqueAtual?: number
   receita?: ItemReceita[]
+  kitItens?: ItemKit[]
 }
 
 export interface AtualizarInsumoPayload {
@@ -319,6 +355,8 @@ export interface AtualizarPedidoPayload {
   valorEntrada?: number
   dataPagamentoRestante?: string
   numeroParcelas?: number
+  vendaPaga?: boolean
+  dataPagamento?: string
   itens: ItemPedidoPayload[]
 }
 

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, PackageCheck, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Banknote, CheckCircle2, PackageCheck, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { clientesApi, pedidosApi, produtosApi } from '@/api/services'
@@ -51,6 +51,7 @@ type ItemForm = {
   quantidade: string
   precoUnitario: string
   descontoPercentual: string
+  opcionaisKitKeys: string[]
 }
 
 type FiltroLista = 'TODOS' | 'ORCAMENTO' | 'CONFIRMADO'
@@ -60,7 +61,12 @@ const emptyItem = (): ItemForm => ({
   quantidade: '1',
   precoUnitario: '',
   descontoPercentual: '',
+  opcionaisKitKeys: [],
 })
+
+function chaveOpcional(item: { itemProdutoId?: string | null; itemInsumoId?: string | null }) {
+  return item.itemProdutoId ? `p:${item.itemProdutoId}` : `i:${item.itemInsumoId}`
+}
 
 function statusBadgeTone(status: StatusPedido): 'ok' | 'warn' | 'neutral' | 'danger' {
   if (status === 'CONFIRMADO') return 'ok'
@@ -90,6 +96,8 @@ export function VendasPage() {
   const [valorEntrada, setValorEntrada] = useState('')
   const [dataPagamentoRestante, setDataPagamentoRestante] = useState('')
   const [numeroParcelas, setNumeroParcelas] = useState('1')
+  const [vendaPaga, setVendaPaga] = useState(true)
+  const [dataPagamento, setDataPagamento] = useState(todayIso())
   const [itens, setItens] = useState<ItemForm[]>([emptyItem()])
 
   const clientes = useQuery({
@@ -178,6 +186,8 @@ export function VendasPage() {
     setValorEntrada('')
     setDataPagamentoRestante('')
     setNumeroParcelas('1')
+    setVendaPaga(true)
+    setDataPagamento(todayIso())
     setItens([emptyItem()])
   }
 
@@ -204,6 +214,7 @@ export function VendasPage() {
         precoUnitario: String(item.precoUnitario),
         descontoPercentual:
           item.descontoPercentual != null ? String(item.descontoPercentual) : '',
+        opcionaisKitKeys: (item.opcionaisKit ?? []).map(chaveOpcional),
       })),
     )
     setFormaPagamento(pedido.formaPagamento ?? 'PIX')
@@ -215,6 +226,8 @@ export function VendasPage() {
     )
     setDataPagamentoRestante(pedido.dataPagamentoRestante ?? '')
     setNumeroParcelas(String(pedido.numeroParcelas ?? 1))
+    setVendaPaga(pedido.pago === true || pedido.statusPagamento === 'PAGO')
+    setDataPagamento(pedido.dataPagamento ?? todayIso())
     setOpen(true)
   }
 
@@ -268,6 +281,16 @@ export function VendasPage() {
       toast.error(parseApiError(error, 'Não foi possível atualizar o status de entrega.')),
   })
 
+  const marcarPago = useMutation({
+    mutationFn: (id: string) => pedidosApi.atualizarPagamento(id, 'PAGO', todayIso()),
+    onSuccess: () => {
+      toast.success('Venda marcada como paga.')
+      invalidarPedidos()
+    },
+    onError: (error) =>
+      toast.error(parseApiError(error, 'Não foi possível marcar a venda como paga.')),
+  })
+
   function atualizarItem(index: number, patch: Partial<ItemForm>) {
     setItens((atual) => atual.map((item, i) => (i === index ? { ...item, ...patch } : item)))
   }
@@ -280,6 +303,11 @@ export function VendasPage() {
         quantidade: Number(item.quantidade),
         precoUnitario: Number(item.precoUnitario) || 0,
         descontoPercentual: Number(item.descontoPercentual) || undefined,
+        opcionaisKit: item.opcionaisKitKeys.map((key) =>
+          key.startsWith('p:')
+            ? { itemProdutoId: key.slice(2), itemInsumoId: null }
+            : { itemProdutoId: null, itemInsumoId: key.slice(2) },
+        ),
       }))
   }
 
@@ -312,6 +340,8 @@ export function VendasPage() {
           : undefined,
       numeroParcelas:
         condicaoPagamento === 'PARCELADO_CREDITO' ? parcelasNum : condicaoPagamento === 'A_VISTA' ? 1 : undefined,
+      vendaPaga,
+      dataPagamento: vendaPaga ? dataPagamento || todayIso() : undefined,
       itens: itensValidos,
     }
   }
@@ -319,7 +349,13 @@ export function VendasPage() {
   function salvarNovo(confirmarVenda: boolean) {
     const base = validarFormulario()
     if (!base) return
-    registrar.mutate({ ...base, confirmarVenda })
+    registrar.mutate({
+      ...base,
+      confirmarVenda,
+      ...(vendaPaga
+        ? { vendaPaga: true, dataPagamento: dataPagamento || todayIso(), condicaoPagamento: 'A_VISTA' as const }
+        : { vendaPaga: false }),
+    })
   }
 
   function onSubmitEdicao(event: FormEvent) {
@@ -459,19 +495,21 @@ export function VendasPage() {
                           ? formaPagamentoLabel[pedido.formaPagamento]
                           : 'PIX'}
                       </Badge>
-                      {pedido.statusPagamento ? (
-                        <Badge
-                          tone={
-                            pedido.statusPagamento === 'PAGO'
-                              ? 'ok'
-                              : pedido.statusPagamento === 'PARCIAL'
-                                ? 'warn'
-                                : 'neutral'
-                          }
-                        >
-                          {statusPagamentoLabel[pedido.statusPagamento]}
-                        </Badge>
-                      ) : null}
+                      <Badge
+                        tone={
+                          pedido.pago || pedido.statusPagamento === 'PAGO'
+                            ? 'ok'
+                            : pedido.statusPagamento === 'PARCIAL'
+                              ? 'warn'
+                              : 'danger'
+                        }
+                      >
+                        {pedido.pago || pedido.statusPagamento === 'PAGO'
+                          ? 'Pago'
+                          : pedido.statusPagamento === 'PARCIAL'
+                            ? statusPagamentoLabel.PARCIAL
+                            : 'Pagamento pendente'}
+                      </Badge>
                       {pedido.statusPagamento === 'PARCIAL' &&
                       (pedido.valorRestante ?? 0) > 0 ? (
                         <span className="text-xs text-ink-soft">
@@ -487,6 +525,18 @@ export function VendasPage() {
                   <Td>{formatCurrency(pedido.lucroBruto)}</Td>
                   <Td>
                     <div className="flex flex-wrap gap-1">
+                      {!pedido.pago && pedido.statusPagamento !== 'PAGO' && pedido.status !== 'CANCELADO' ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="text-ok hover:bg-ok/10 hover:text-ok"
+                          disabled={marcarPago.isPending}
+                          onClick={() => marcarPago.mutate(pedido.id)}
+                        >
+                          <Banknote className="size-4" />
+                          Marcar como pago
+                        </Button>
+                      ) : null}
                       {podeMarcarEntregue(pedido) ? (
                         <Button
                           type="button"
@@ -698,6 +748,39 @@ export function VendasPage() {
                 Restante a pagar: {formatCurrency(restantePagamento)}
               </p>
             ) : null}
+            <div className="md:col-span-2 lg:col-span-3">
+              <label className="flex items-start gap-3 rounded-xl border border-line bg-paper-deep/40 px-3 py-3">
+                <input
+                  type="checkbox"
+                  className="mt-1 size-4"
+                  checked={vendaPaga}
+                  onChange={(e) => {
+                    setVendaPaga(e.target.checked)
+                    if (e.target.checked) {
+                      setCondicaoPagamento('A_VISTA')
+                      setValorEntrada('')
+                      setDataPagamentoRestante('')
+                      setDataPagamento(todayIso())
+                    }
+                  }}
+                />
+                <span>
+                  <span className="block font-medium text-ink">Marcar venda como paga</span>
+                  <span className="text-sm text-ink-soft">
+                    Se desmarcado, a venda fica com pagamento pendente.
+                  </span>
+                </span>
+              </label>
+              {vendaPaga ? (
+                <Field label="Data do pagamento" className="mt-3 max-w-xs">
+                  <Input
+                    type="date"
+                    value={dataPagamento}
+                    onChange={(e) => setDataPagamento(e.target.value)}
+                  />
+                </Field>
+              ) : null}
+            </div>
           </div>
 
           <div className="space-y-3">
@@ -721,6 +804,7 @@ export function VendasPage() {
                       atualizarItem(index, {
                         produtoId: produto.id,
                         precoUnitario: item.precoUnitario || String(produto.precoVenda),
+                        opcionaisKitKeys: [],
                       })
                     }}
                   />
@@ -765,6 +849,64 @@ export function VendasPage() {
                     <Trash2 className="size-4" />
                   </Button>
                 </div>
+                {(() => {
+                  const produto = produtoMap.get(item.produtoId)
+                  const kitItens = produto?.kitItens ?? []
+                  if (!produto || produto.categoria !== 'KIT' || kitItens.length === 0) {
+                    return null
+                  }
+                  const obrigatorios = kitItens.filter((k) => k.obrigatorio)
+                  const opcionais = kitItens.filter((k) => !k.obrigatorio)
+                  return (
+                    <div className="md:col-span-full space-y-2 rounded-lg bg-paper-deep/50 px-3 py-2 text-sm">
+                      <p>
+                        Kits disponíveis: <strong>{produto.quantidadeDisponivel ?? 0}</strong>
+                      </p>
+                      {obrigatorios.length > 0 ? (
+                        <p className="text-ink-soft">
+                          Obrigatórios:{' '}
+                          {obrigatorios
+                            .map((k) => {
+                              const nome = k.itemProdutoId
+                                ? produtoMap.get(k.itemProdutoId)?.nome
+                                : 'insumo'
+                              return `${k.quantidade}× ${nome ?? 'item'}`
+                            })
+                            .join(', ')}
+                        </p>
+                      ) : null}
+                      {opcionais.length > 0 ? (
+                        <div className="space-y-1">
+                          <p className="font-medium text-ink">Itens opcionais</p>
+                          {opcionais.map((k) => {
+                            const key = chaveOpcional(k)
+                            const nome = k.itemProdutoId
+                              ? produtoMap.get(k.itemProdutoId)?.nome
+                              : 'Insumo complementar'
+                            const checked = item.opcionaisKitKeys.includes(key)
+                            return (
+                              <label key={key} className="flex items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) => {
+                                    const next = e.target.checked
+                                      ? [...item.opcionaisKitKeys, key]
+                                      : item.opcionaisKitKeys.filter((v) => v !== key)
+                                    atualizarItem(index, { opcionaisKitKeys: next })
+                                  }}
+                                />
+                                <span>
+                                  {k.quantidade}× {nome}
+                                </span>
+                              </label>
+                            )
+                          })}
+                        </div>
+                      ) : null}
+                    </div>
+                  )
+                })()}
               </div>
             ))}
           </div>

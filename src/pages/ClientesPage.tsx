@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { MessageCircle, Pencil, Plus, UserX } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { MessageCircle, Pencil, Plus, Trophy, UserX } from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { clientesApi } from '@/api/services'
 import { Paginacao } from '@/components/Paginacao'
 import {
+  Badge,
   Button,
   EmptyState,
   Field,
@@ -19,10 +20,37 @@ import {
 } from '@/components/ui'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { usePaginacao } from '@/hooks/usePaginacao'
+import { DATA_INICIO_OPERACAO } from '@/lib/periodo'
 import { abrirWhatsApp, sanitizarTelefoneBr } from '@/lib/whatsapp'
 import { statusCupomLabel } from '@/lib/labels'
-import { formatDate, parseApiError } from '@/lib/utils'
+import { formatCurrency, formatDate, monthBounds, parseApiError, toIsoDate, todayIso } from '@/lib/utils'
 import type { Cliente } from '@/types/api'
+
+type PresetRanking = 'MES' | '3MESES' | 'ANO' | 'TODO' | 'CUSTOM'
+
+function resolverPeriodoRanking(preset: PresetRanking, inicio: string, fim: string) {
+  const hoje = new Date()
+  if (preset === 'MES') {
+    const bounds = monthBounds(hoje.getFullYear(), hoje.getMonth() + 1)
+    return { dataInicio: bounds.inicio, dataFim: bounds.fim }
+  }
+  if (preset === '3MESES') {
+    const inicioDate = new Date(hoje)
+    inicioDate.setMonth(inicioDate.getMonth() - 2)
+    inicioDate.setDate(1)
+    return { dataInicio: toIsoDate(inicioDate), dataFim: todayIso() }
+  }
+  if (preset === 'ANO') {
+    return {
+      dataInicio: `${hoje.getFullYear()}-01-01`,
+      dataFim: todayIso(),
+    }
+  }
+  if (preset === 'TODO') {
+    return { dataInicio: DATA_INICIO_OPERACAO, dataFim: todayIso() }
+  }
+  return { dataInicio: inicio || undefined, dataFim: fim || undefined }
+}
 
 const emptyForm = {
   nome: '',
@@ -41,15 +69,28 @@ export function ClientesPage() {
   const [editando, setEditando] = useState<Cliente | null>(null)
   const [confirmacao, setConfirmacao] = useState<Cliente | null>(null)
   const [form, setForm] = useState(emptyForm)
+  const [presetRanking, setPresetRanking] = useState<PresetRanking>('MES')
+  const [rankingInicio, setRankingInicio] = useState('')
+  const [rankingFim, setRankingFim] = useState('')
 
   useEffect(() => {
     setPagina(0)
   }, [buscaDebounced, setPagina])
 
+  const periodoRanking = useMemo(
+    () => resolverPeriodoRanking(presetRanking, rankingInicio, rankingFim),
+    [presetRanking, rankingInicio, rankingFim],
+  )
+
   const clientes = useQuery({
     queryKey: ['clientes', pagina, tamanho, buscaDebounced],
     queryFn: () =>
       clientesApi.listar({ page: pagina, size: tamanho, sort: 'nome', busca: buscaDebounced }),
+  })
+
+  const ranking = useQuery({
+    queryKey: ['clientes-ranking', periodoRanking.dataInicio, periodoRanking.dataFim],
+    queryFn: () => clientesApi.ranking(periodoRanking.dataInicio, periodoRanking.dataFim),
   })
 
   const cadastrar = useMutation({
@@ -150,6 +191,111 @@ export function ClientesPage() {
           </Button>
         }
       />
+
+      <section className="mb-8 rounded-2xl border border-line bg-white/70 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Trophy className="size-4 text-ember" />
+            <h2 className="font-display text-xl font-semibold">Clientes que mais compram</h2>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ['MES', 'Este mês'],
+                ['3MESES', 'Últimos 3 meses'],
+                ['ANO', 'Este ano'],
+                ['TODO', 'Todo o período'],
+                ['CUSTOM', 'Personalizado'],
+              ] as const
+            ).map(([value, label]) => (
+              <Button
+                key={value}
+                type="button"
+                variant={presetRanking === value ? 'primary' : 'secondary'}
+                onClick={() => setPresetRanking(value)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+        </div>
+        {presetRanking === 'CUSTOM' ? (
+          <div className="mb-4 grid max-w-lg gap-3 sm:grid-cols-2">
+            <Field label="Data início">
+              <Input
+                type="date"
+                value={rankingInicio}
+                onChange={(e) => setRankingInicio(e.target.value)}
+              />
+            </Field>
+            <Field label="Data fim">
+              <Input type="date" value={rankingFim} onChange={(e) => setRankingFim(e.target.value)} />
+            </Field>
+          </div>
+        ) : null}
+        {ranking.isLoading ? <LoadingBlock /> : null}
+        {ranking.isError ? (
+          <EmptyState
+            title="Não foi possível carregar o ranking"
+            description="Verifique a conexão com a API."
+          />
+        ) : null}
+        {!ranking.isLoading && !ranking.isError && (ranking.data?.length ?? 0) === 0 ? (
+          <EmptyState
+            title="Nenhuma venda confirmada no período"
+            description="Quando houver vendas confirmadas, as clientes mais fiéis aparecem aqui."
+          />
+        ) : null}
+        {(ranking.data?.length ?? 0) > 0 ? (
+          <TableShell>
+            <thead>
+              <tr>
+                <Th>#</Th>
+                <Th>Cliente</Th>
+                <Th>Pedidos</Th>
+                <Th>Total gasto</Th>
+                <Th>Ticket médio</Th>
+                <Th>Último pedido</Th>
+                <Th>Ações</Th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line bg-white/70">
+              {ranking.data?.map((item) => {
+                const temWhatsApp = !!sanitizarTelefoneBr(item.telefone)
+                return (
+                  <tr key={item.clienteId}>
+                    <Td>
+                      <Badge tone={item.posicao <= 3 ? 'ok' : 'neutral'}>#{item.posicao}</Badge>
+                    </Td>
+                    <Td className="font-medium">{item.nome}</Td>
+                    <Td>{item.totalPedidos}</Td>
+                    <Td>{formatCurrency(item.valorTotalGasto)}</Td>
+                    <Td>{formatCurrency(item.ticketMedio)}</Td>
+                    <Td>{formatDate(item.dataUltimoPedido)}</Td>
+                    <Td>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="text-ok hover:bg-ok/10 hover:text-ok"
+                        disabled={!temWhatsApp}
+                        onClick={() =>
+                          abrirWhatsApp(
+                            item.telefone,
+                            `Oi, ${item.nome}! Obrigada por ser uma cliente especial da Chamego 🕯️`,
+                          )
+                        }
+                      >
+                        <MessageCircle className="size-4" />
+                        WhatsApp
+                      </Button>
+                    </Td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </TableShell>
+        ) : null}
+      </section>
 
       {clientes.isLoading ? <LoadingBlock /> : null}
       {clientes.isError ? (
