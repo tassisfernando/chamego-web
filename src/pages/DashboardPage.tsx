@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Cake, ChevronRight, MessageCircle, Package, Send, Trophy } from 'lucide-react'
+import { AlertTriangle, Cake, ChevronRight, Package, Send, Trophy } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -16,7 +16,6 @@ import {
   StatCard,
 } from '@/components/ui'
 import { usePeriodo } from '@/hooks/usePeriodo'
-import { abrirWhatsApp, sanitizarTelefoneBr } from '@/lib/whatsapp'
 import { formatCurrency, formatDate, parseApiError } from '@/lib/utils'
 import type { AniversarianteResumo, EntregaAgendada, Insumo, Produto } from '@/types/api'
 import { statusPedidoLabel } from '@/lib/labels'
@@ -163,14 +162,6 @@ function badgeAniversario(item: AniversarianteResumo): { label: string; tone: 'o
   return { label: `Há ${dias} dia${dias === 1 ? '' : 's'}`, tone: 'neutral' }
 }
 
-function mensagemAniversario(nome: string) {
-  return `Feliz aniversário, ${nome}! 🎂 — com carinho da Chamego`
-}
-
-function mensagemEntrega(item: EntregaAgendada) {
-  return `Oi, ${item.clienteNome}! Aqui é a Chamego 🕯️ Passando para confirmar a entrega do seu pedido (${item.resumoItens}) marcada para ${formatDate(item.dataEntrega)}.`
-}
-
 function tomEntrega(status: EntregaAgendada['status']): 'ok' | 'warn' | 'neutral' | 'danger' {
   if (status === 'CONFIRMADO') return 'ok'
   if (status === 'ORCAMENTO') return 'warn'
@@ -199,7 +190,6 @@ function ListaEntregas({
       ) : (
         <ul className="space-y-2">
           {itens.map((item) => {
-            const temWhatsApp = !!sanitizarTelefoneBr(item.clienteTelefone)
             const hoje = item.hoje || item.diasAteEntrega === 0
             return (
               <li
@@ -226,17 +216,6 @@ function ListaEntregas({
                       onClick={() => onMarcarEntregue(item.id)}
                     >
                       Marcar como entregue
-                    </Button>
-                  ) : null}
-                  {temWhatsApp ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="px-2 py-1.5 text-ok hover:bg-ok/10 hover:text-ok"
-                      title="Falar sobre a entrega no WhatsApp"
-                      onClick={() => abrirWhatsApp(item.clienteTelefone, mensagemEntrega(item))}
-                    >
-                      <MessageCircle className="size-4" />
                     </Button>
                   ) : null}
                 </div>
@@ -267,7 +246,6 @@ function ListaAniversariantes({
         <ul className="space-y-2">
           {itens.map((item) => {
             const badge = badgeAniversario(item)
-            const temWhatsApp = !!sanitizarTelefoneBr(item.telefone)
             return (
               <li
                 key={item.id}
@@ -279,17 +257,6 @@ function ListaAniversariantes({
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge tone={badge.tone}>{badge.label}</Badge>
-                  {temWhatsApp ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="px-2 py-1.5 text-ok hover:bg-ok/10 hover:text-ok"
-                      title="Enviar mensagem de aniversário"
-                      onClick={() => abrirWhatsApp(item.telefone, mensagemAniversario(item.nome))}
-                    >
-                      <MessageCircle className="size-4" />
-                    </Button>
-                  ) : null}
                 </div>
               </li>
             )
@@ -327,25 +294,6 @@ export function DashboardPage() {
         periodo.fim ?? undefined,
       ),
   })
-  const notificacaoConfig = useQuery({
-    queryKey: ['notificacao-aniversario-config'],
-    queryFn: notificacoesApi.configuracao,
-  })
-  const dispararResumo = useMutation({
-    mutationFn: notificacoesApi.dispararResumoDiario,
-    onSuccess: (resposta) => {
-      if (resposta.notificacaoEnviada) {
-        toast.success(
-          `Resumo enviado para ${resposta.aniversariantes} aniversariante(s) de hoje.`,
-        )
-      } else {
-        toast.message('Nenhum aniversariante hoje — nenhuma notificação foi enviada.')
-      }
-      queryClient.invalidateQueries({ queryKey: ['notificacao-aniversario-config'] })
-    },
-    onError: (error) =>
-      toast.error(parseApiError(error, 'Não foi possível disparar o lembrete de aniversários.')),
-  })
   const [marcandoEntregaId, setMarcandoEntregaId] = useState<string | null>(null)
   const marcarEntregue = useMutation({
     mutationFn: (id: string) => pedidosApi.atualizarStatusEntrega(id, 'ENTREGUE'),
@@ -363,24 +311,19 @@ export function DashboardPage() {
     mutationFn: notificacoesApi.dispararDigestProprietaria,
     onSuccess: (resposta) => {
       if (!resposta.notificacaoEnviada) {
-        toast.message('Nenhum aniversário nem entrega hoje — nenhuma mensagem foi enviada.')
+        toast.message(
+          'Nenhum aniversário (hoje/próximos/recentes) nem entrega na agenda — nenhum e-mail foi enviado.',
+        )
         return
       }
       if (resposta.entreguePorEmail) {
         toast.success(
-          `Resumo enviado por e-mail (${resposta.emailDestino}) — ${resposta.aniversariantes} aniversário(s), ${resposta.entregas} entrega(s).`,
+          `Resumo enviado por e-mail (${resposta.emailDestino || 'destino'}) — ${resposta.aniversariantes} aniversário(s), ${resposta.entregas} entrega(s).`,
         )
         return
       }
-      if (resposta.canal === 'EMAIL') {
-        toast.message(
-          `Resumo gerado para ${resposta.emailDestino}, mas o SMTP ainda não enviou (veja o log da API se faltar senha de app).`,
-        )
-        return
-      }
-      const destino = resposta.entreguePelaApi ? 'WhatsApp' : 'log da API'
-      toast.success(
-        `Resumo de hoje (${resposta.aniversariantes} aniversário(s), ${resposta.entregas} entrega(s)) via ${destino}.`,
+      toast.message(
+        `Resumo gerado (${resposta.aniversariantes} aniversário(s), ${resposta.entregas} entrega(s)), mas o e-mail não saiu. Confira RESEND_API_KEY e OWNER_NOTIFICATION_EMAIL no ambiente da API.`,
       )
     },
     onError: (error) => toast.error(parseApiError(error, 'Não foi possível enviar o resumo diário.')),
@@ -500,10 +443,10 @@ export function DashboardPage() {
               variant="secondary"
               disabled={dispararDigest.isPending}
               onClick={() => dispararDigest.mutate()}
-              title="Dispara o resumo das 7h (aniversários e entregas de hoje) para o WhatsApp da Maressa"
+              title="Dispara o e-mail diário das 7h (aniversários e entregas) para a Maressa"
             >
               <Send className="size-4" />
-              {dispararDigest.isPending ? 'Enviando…' : 'Testar resumo das 7h'}
+              {dispararDigest.isPending ? 'Enviando…' : 'Testar e-mail diário'}
             </Button>
           </div>
 
@@ -545,27 +488,6 @@ export function DashboardPage() {
               <Cake className="size-4 text-ember" />
               <h2 className="font-display text-xl font-semibold">Aniversariantes</h2>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {notificacaoConfig.data ? (
-                <Badge tone={notificacaoConfig.data.habilitada ? 'neutral' : 'warn'}>
-                  {notificacaoConfig.data.habilitada
-                    ? `Canal: ${notificacaoConfig.data.canal}`
-                    : 'Lembrete diário desligado'}
-                </Badge>
-              ) : null}
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={
-                  dispararResumo.isPending || notificacaoConfig.data?.habilitada === false
-                }
-                onClick={() => dispararResumo.mutate()}
-                title="Envia o resumo diário (e-mail, WhatsApp ou log conforme configuração da API)"
-              >
-                <Send className="size-4" />
-                {dispararResumo.isPending ? 'Enviando…' : 'Testar lembrete diário'}
-              </Button>
-            </div>
           </div>
 
           {painel.isLoading ? (
@@ -578,7 +500,7 @@ export function DashboardPage() {
           ) : semAniversariantes ? (
             <EmptyState
               title="Nenhum aniversário próximo"
-              description="Quando houver, dá para lembrar do cupom pelo WhatsApp."
+              description="Cadastre a data de nascimento das clientes para acompanhar cupons e o e-mail diário."
             />
           ) : (
             <div className="grid gap-6 sm:grid-cols-2">

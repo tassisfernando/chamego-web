@@ -73,7 +73,7 @@ export function QuickClienteCadastroModal({ open, onClose, onClienteCriado }: Pr
           />
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="WhatsApp / telefone">
+          <Field label="Telefone">
             <Input
               value={form.telefone}
               onChange={(e) => setForm((a) => ({ ...a, telefone: e.target.value }))}

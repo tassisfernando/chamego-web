@@ -198,37 +198,17 @@ export const producoesApi = {
   },
 }
 
-export type NotificacaoAniversarioConfig = {
-  habilitada: boolean
-  canal: string
-  ownerEmail: string
-  ownerWhatsapp: string
-  whatsappApiUrl: string
-}
-
-export type DisparoAniversarioResposta = {
-  dataReferencia: string
-  aniversariantes: number
-  notificacaoEnviada: boolean
-}
-
 export type DisparoResumoDiarioResposta = {
   dataReferencia: string
   aniversariantes: number
   entregas: number
   notificacaoEnviada: boolean
   entreguePorEmail: boolean
-  entreguePorWhatsapp: boolean
-  entreguePelaApi: boolean
   canal: string
   emailDestino: string
 }
 
 export const notificacoesApi = {
-  configuracao: async () =>
-    (await api.get<NotificacaoAniversarioConfig>('/api/notifications/birthdays/config')).data,
-  dispararResumoDiario: async () =>
-    (await api.post<DisparoAniversarioResposta>('/api/notifications/birthdays/trigger')).data,
   dispararDigestProprietaria: async () =>
     (await api.post<DisparoResumoDiarioResposta>('/api/notifications/daily-digest/trigger')).data,
 }

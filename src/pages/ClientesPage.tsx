@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { MessageCircle, Pencil, Plus, Trophy, UserX } from 'lucide-react'
+import { ChevronDown, Pencil, Plus, Trophy, UserX } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { clientesApi } from '@/api/services'
@@ -21,7 +21,6 @@ import {
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { usePaginacao } from '@/hooks/usePaginacao'
 import { DATA_INICIO_OPERACAO } from '@/lib/periodo'
-import { abrirWhatsApp, sanitizarTelefoneBr } from '@/lib/whatsapp'
 import { statusCupomLabel } from '@/lib/labels'
 import { formatCurrency, formatDate, monthBounds, parseApiError, toIsoDate, todayIso } from '@/lib/utils'
 import type { Cliente } from '@/types/api'
@@ -69,6 +68,7 @@ export function ClientesPage() {
   const [editando, setEditando] = useState<Cliente | null>(null)
   const [confirmacao, setConfirmacao] = useState<Cliente | null>(null)
   const [form, setForm] = useState(emptyForm)
+  const [rankingAberto, setRankingAberto] = useState(false)
   const [presetRanking, setPresetRanking] = useState<PresetRanking>('MES')
   const [rankingInicio, setRankingInicio] = useState('')
   const [rankingFim, setRankingFim] = useState('')
@@ -91,6 +91,7 @@ export function ClientesPage() {
   const ranking = useQuery({
     queryKey: ['clientes-ranking', periodoRanking.dataInicio, periodoRanking.dataFim],
     queryFn: () => clientesApi.ranking(periodoRanking.dataInicio, periodoRanking.dataFim),
+    enabled: rankingAberto,
   })
 
   const cadastrar = useMutation({
@@ -193,107 +194,110 @@ export function ClientesPage() {
       />
 
       <section className="mb-8 rounded-2xl border border-line bg-white/70 p-4">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Trophy className="size-4 text-ember" />
+        <button
+          type="button"
+          className="flex w-full items-center justify-between gap-3 text-left"
+          aria-expanded={rankingAberto}
+          onClick={() => setRankingAberto((atual) => !atual)}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Trophy className="size-4 shrink-0 text-ember" />
             <h2 className="font-display text-xl font-semibold">Clientes que mais compram</h2>
+            {!rankingAberto ? (
+              <span className="truncate text-sm font-normal text-ink-soft">
+                Toque para ver o ranking
+              </span>
+            ) : null}
           </div>
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                ['MES', 'Este mês'],
-                ['3MESES', 'Últimos 3 meses'],
-                ['ANO', 'Este ano'],
-                ['TODO', 'Todo o período'],
-                ['CUSTOM', 'Personalizado'],
-              ] as const
-            ).map(([value, label]) => (
-              <Button
-                key={value}
-                type="button"
-                variant={presetRanking === value ? 'primary' : 'secondary'}
-                onClick={() => setPresetRanking(value)}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-        </div>
-        {presetRanking === 'CUSTOM' ? (
-          <div className="mb-4 grid max-w-lg gap-3 sm:grid-cols-2">
-            <Field label="Data início">
-              <Input
-                type="date"
-                value={rankingInicio}
-                onChange={(e) => setRankingInicio(e.target.value)}
+          <ChevronDown
+            className={`size-5 shrink-0 text-ink-soft transition-transform ${
+              rankingAberto ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+
+        {rankingAberto ? (
+          <div className="mt-4">
+            <div className="mb-4 flex flex-wrap gap-2">
+              {(
+                [
+                  ['MES', 'Este mês'],
+                  ['3MESES', 'Últimos 3 meses'],
+                  ['ANO', 'Este ano'],
+                  ['TODO', 'Todo o período'],
+                  ['CUSTOM', 'Personalizado'],
+                ] as const
+              ).map(([value, label]) => (
+                <Button
+                  key={value}
+                  type="button"
+                  variant={presetRanking === value ? 'primary' : 'secondary'}
+                  onClick={() => setPresetRanking(value)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+            {presetRanking === 'CUSTOM' ? (
+              <div className="mb-4 grid max-w-lg gap-3 sm:grid-cols-2">
+                <Field label="Data início">
+                  <Input
+                    type="date"
+                    value={rankingInicio}
+                    onChange={(e) => setRankingInicio(e.target.value)}
+                  />
+                </Field>
+                <Field label="Data fim">
+                  <Input
+                    type="date"
+                    value={rankingFim}
+                    onChange={(e) => setRankingFim(e.target.value)}
+                  />
+                </Field>
+              </div>
+            ) : null}
+            {ranking.isLoading ? <LoadingBlock /> : null}
+            {ranking.isError ? (
+              <EmptyState
+                title="Não foi possível carregar o ranking"
+                description="Verifique a conexão com a API."
               />
-            </Field>
-            <Field label="Data fim">
-              <Input type="date" value={rankingFim} onChange={(e) => setRankingFim(e.target.value)} />
-            </Field>
-          </div>
-        ) : null}
-        {ranking.isLoading ? <LoadingBlock /> : null}
-        {ranking.isError ? (
-          <EmptyState
-            title="Não foi possível carregar o ranking"
-            description="Verifique a conexão com a API."
-          />
-        ) : null}
-        {!ranking.isLoading && !ranking.isError && (ranking.data?.length ?? 0) === 0 ? (
-          <EmptyState
-            title="Nenhuma venda confirmada no período"
-            description="Quando houver vendas confirmadas, as clientes mais fiéis aparecem aqui."
-          />
-        ) : null}
-        {(ranking.data?.length ?? 0) > 0 ? (
-          <TableShell>
-            <thead>
-              <tr>
-                <Th>#</Th>
-                <Th>Cliente</Th>
-                <Th>Pedidos</Th>
-                <Th>Total gasto</Th>
-                <Th>Ticket médio</Th>
-                <Th>Último pedido</Th>
-                <Th>Ações</Th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line bg-white/70">
-              {ranking.data?.map((item) => {
-                const temWhatsApp = !!sanitizarTelefoneBr(item.telefone)
-                return (
-                  <tr key={item.clienteId}>
-                    <Td>
-                      <Badge tone={item.posicao <= 3 ? 'ok' : 'neutral'}>#{item.posicao}</Badge>
-                    </Td>
-                    <Td className="font-medium">{item.nome}</Td>
-                    <Td>{item.totalPedidos}</Td>
-                    <Td>{formatCurrency(item.valorTotalGasto)}</Td>
-                    <Td>{formatCurrency(item.ticketMedio)}</Td>
-                    <Td>{formatDate(item.dataUltimoPedido)}</Td>
-                    <Td>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="text-ok hover:bg-ok/10 hover:text-ok"
-                        disabled={!temWhatsApp}
-                        onClick={() =>
-                          abrirWhatsApp(
-                            item.telefone,
-                            `Oi, ${item.nome}! Obrigada por ser uma cliente especial da Chamego 🕯️`,
-                          )
-                        }
-                      >
-                        <MessageCircle className="size-4" />
-                        WhatsApp
-                      </Button>
-                    </Td>
+            ) : null}
+            {!ranking.isLoading && !ranking.isError && (ranking.data?.length ?? 0) === 0 ? (
+              <EmptyState
+                title="Nenhuma venda confirmada no período"
+                description="Quando houver vendas confirmadas, as clientes mais fiéis aparecem aqui."
+              />
+            ) : null}
+            {(ranking.data?.length ?? 0) > 0 ? (
+              <TableShell>
+                <thead>
+                  <tr>
+                    <Th>#</Th>
+                    <Th>Cliente</Th>
+                    <Th>Pedidos</Th>
+                    <Th>Total gasto</Th>
+                    <Th>Ticket médio</Th>
+                    <Th>Último pedido</Th>
                   </tr>
-                )
-              })}
-            </tbody>
-          </TableShell>
+                </thead>
+                <tbody className="divide-y divide-line bg-white/70">
+                  {ranking.data?.map((item) => (
+                    <tr key={item.clienteId}>
+                      <Td>
+                        <Badge tone={item.posicao <= 3 ? 'ok' : 'neutral'}>#{item.posicao}</Badge>
+                      </Td>
+                      <Td className="font-medium">{item.nome}</Td>
+                      <Td>{item.totalPedidos}</Td>
+                      <Td>{formatCurrency(item.valorTotalGasto)}</Td>
+                      <Td>{formatCurrency(item.ticketMedio)}</Td>
+                      <Td>{formatDate(item.dataUltimoPedido)}</Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </TableShell>
+            ) : null}
+          </div>
         ) : null}
       </section>
 
@@ -334,9 +338,7 @@ export function ClientesPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line bg-white/70">
-                    {lista.map((cliente) => {
-                      const temWhatsApp = !!sanitizarTelefoneBr(cliente.telefone)
-                      return (
+                    {lista.map((cliente) => (
                         <tr key={cliente.id}>
                           <Td className="font-medium">{cliente.nome}</Td>
                           <Td>{cliente.telefone || '—'}</Td>
@@ -350,17 +352,6 @@ export function ClientesPage() {
                                 <Pencil className="size-4" />
                                 Editar
                               </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                className="text-ok hover:bg-ok/10 hover:text-ok"
-                                disabled={!temWhatsApp}
-                                title={temWhatsApp ? 'Abrir WhatsApp' : 'Sem telefone válido'}
-                                onClick={() => abrirWhatsApp(cliente.telefone)}
-                              >
-                                <MessageCircle className="size-4" />
-                                WhatsApp
-                              </Button>
                               <Button type="button" variant="ghost" onClick={() => setConfirmacao(cliente)}>
                                 <UserX className="size-4" />
                                 Desativar
@@ -368,8 +359,7 @@ export function ClientesPage() {
                             </div>
                           </Td>
                         </tr>
-                      )
-                    })}
+                    ))}
                   </tbody>
                 </TableShell>
                 {clientes.data ? (
@@ -399,7 +389,7 @@ export function ClientesPage() {
               onChange={(e) => setForm((atual) => ({ ...atual, nome: e.target.value }))}
             />
           </Field>
-          <Field label="Telefone (WhatsApp)">
+          <Field label="Telefone">
             <Input
               value={form.telefone}
               onChange={(e) => setForm((atual) => ({ ...atual, telefone: e.target.value }))}
