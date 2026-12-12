@@ -310,6 +310,7 @@ export interface EntregaAgendada {
   dataEntrega: string
   status: StatusPedido
   statusEntrega: StatusEntrega
+  statusPagamento?: StatusPagamento
   resumoItens: string
   valorTotal: number
   hoje: boolean
