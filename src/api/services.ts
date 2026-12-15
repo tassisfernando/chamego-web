@@ -210,7 +210,13 @@ export type DisparoResumoDiarioResposta = {
 
 export const notificacoesApi = {
   dispararDigestProprietaria: async () =>
-    (await api.post<DisparoResumoDiarioResposta>('/api/notifications/daily-digest/trigger')).data,
+  (
+      await api.post<DisparoResumoDiarioResposta>(
+        '/api/notifications/daily-digest/trigger',
+        null,
+        { params: { sync: true } },
+      )
+    ).data,
 }
 
 export const precificacoesApi = {
